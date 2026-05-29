@@ -165,7 +165,6 @@ class NetworkChecker(BaseChecker):
     category = "Network"
 
     def _parse_proc_net(self, path: str) -> list:
-        """Parse /proc/net/tcp or /proc/net/tcp6 into list of (local_ip, local_port, state)."""
         results = []
         content = file_read(path)
         if not content:
@@ -190,7 +189,7 @@ class NetworkChecker(BaseChecker):
     def run(self) -> List[Finding]:
         findings = []
 
-        # 1. scans open TCP ports
+        # 1.open TCP ports
         listening = set()
         for path in ("/proc/net/tcp", "/proc/net/tcp6"):
             for ip, port, state in self._parse_proc_net(path):
@@ -270,7 +269,7 @@ class FilePermChecker(BaseChecker):
                         "/usr/bin/newgrp", "/bin/su", "/bin/ping",
                         "/usr/bin/gpasswd", "/usr/bin/chfn", "/usr/bin/chsh",
                         "/usr/bin/mount", "/usr/bin/umount"}
-            suspicious = [b for b in suid_bins if b not in known_ok]
+            suspicious = [b for b in suid_bins if b not in known_ok]   # list comprehension
             if suspicious:
                 findings.append(Finding(
                     id="PERM-001",
@@ -301,7 +300,7 @@ class FilePermChecker(BaseChecker):
         for path, (expected_mode, desc) in self.SENSITIVE_FILES.items():
             if not os.path.exists(path):
                 continue
-            actual = stat.S_IMODE(os.stat(path).st_mode)
+            actual = stat.S_IMODE(os.stat(path).st_mode)       # get numeric value of permissions
             if actual & ~expected_mode:
                 findings.append(Finding(
                     id=f"PERM-SENS-{path.replace('/','_').strip('_')}",
@@ -340,10 +339,13 @@ class UserChecker(BaseChecker):
         shadow = file_read("/etc/shadow")
         if shadow:
             empty_pw = []
+            locked_pw = []
             for line in shadow.splitlines():
                 parts = line.split(":")
-                if len(parts) >= 2 and parts[1] in ("", "!!", "!"):
+                if len(parts) >= 2 and parts[1] == "":
                     empty_pw.append(parts[0])
+                elif len(parts) >= 2 and parts[1] in ("!!", "!"):
+                    locked_pw.append(parts[0])
             if empty_pw:
                 findings.append(Finding(
                     id="USR-002",
@@ -352,6 +354,15 @@ class UserChecker(BaseChecker):
                     title=f"Accounts with empty/no password: {', '.join(empty_pw)}",
                     description="Accounts without passwords allow login without credentials.",
                     details={"accounts": empty_pw}
+                ))
+            if locked_pw:
+                findings.append(Finding(
+                    id="USR-002",
+                    category=self.category,
+                    severity="INFO",
+                    title=f"Accounts with locked password: {', '.join(locked_pw)}",
+                    description="System Accounts with locked passwords. Please check the passwords with root priviledge.",
+                    details={"accounts": locked_pw}
                 ))
 
         # 3. Sudo without password (NOPASSWD)
